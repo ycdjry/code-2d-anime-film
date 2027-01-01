@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="{{LANG}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{{TITLE}}</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;color:#efe7d3;font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP",Georgia,serif;-webkit-tap-highlight-color:transparent}
+#stage{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100vw,calc(100vh*{{W}}/{{H}}));height:min(100vh,calc(100vw*{{H}}/{{W}}));overflow:hidden;cursor:pointer;background:#000}
+#stage.idle{cursor:none}
+#poster,video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+#poster{transition:opacity 1.2s;filter:brightness(.42)}
+.on #poster{opacity:0}
+/* a breath of film grain, stepped at twelve a second */
+#grain{position:absolute;inset:-160px;pointer-events:none;opacity:.045;image-rendering:auto;will-change:transform}
+#hint{position:absolute;left:0;right:0;bottom:5.4%;text-align:center;font-size:clamp(12px,1.55vmin,22px);letter-spacing:.24em;text-shadow:0 0 14px #000,0 0 5px #000;opacity:0;transition:opacity .9s;pointer-events:none}
+#hint.show{opacity:.86}
+@media (prefers-reduced-motion:reduce){#grain{display:none}}
+</style>
+</head>
+<body>
+<div id="stage" role="button" tabindex="0" aria-label="{{TITLE}}. {{ALT}}">
+<img id="poster" alt="" src="data:image/jpeg;base64,{{POSTER}}">
+<video id="v" playsinline muted preload="auto"></video>
+<div id="grain"></div>
+<div id="hint"></div>
+</div>
+<noscript>This film is unpacked by a few lines of JavaScript. Please turn it on.</noscript>
+<!-- the whole film, picture and sound -->
+{{FILM}}
+<script>
+(async () => {
+  const $ = q => document.querySelector(q), v = $("#v"), stage = $("#stage"), hint = $("#hint"), grain = $("#grain");
+  const say = (t, ms) => { clearTimeout(say.k); hint.textContent = t; hint.classList.add("show"); if (ms) say.k = setTimeout(() => hint.classList.remove("show"), ms); };
+  const words = { en: ["loading", "click to play", "click for sound", "click to play, with sound", "once more"], zh: ["载入中", "点击播放", "点击打开声音", "点击播放（有声）", "再看一遍"], ja: ["読み込み中", "クリックで再生", "クリックで音が出ます", "クリックで再生（音あり）", "もう一度"] };
+  const W = words[document.documentElement.lang.slice(0, 2)] || words.en;
+  say(W[0]);
+
+  // unpack
+  const reels = window.REEL || [...document.querySelectorAll('script[type="text/reel"]')].map(r => { const t = r.textContent.trim(); r.remove(); return t; }), parts = [];
+  for (const r of reels) {
+    const s = atob(r), a = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+    parts.push(a); await new Promise(f => setTimeout(f));
+  }
+  let tried = false;
+  v.addEventListener("error", () => { if (!tried) { tried = true; v.src = "data:video/mp4;base64," + reels.join(""); v.play().catch(() => {}); } });
+  v.src = URL.createObjectURL(new Blob(parts, { type: "video/mp4" }));
+  v.addEventListener("loadeddata", () => { tried = true; parts.length = reels.length = 0; }, { once: true });      // give the memory back
+
+  // grain
+  const g = document.createElement("canvas"); g.width = g.height = 256;
+  const c = g.getContext("2d"), d = c.createImageData(256, 256);
+  for (let i = 0; i < d.data.length; i += 4) { const n = (Math.random() + Math.random() + Math.random()) / 1.5 - 1; d.data[i] = d.data[i + 1] = d.data[i + 2] = n > 0 ? 255 : 0; d.data[i + 3] = Math.min(255, Math.abs(n) * 330); }
+  c.putImageData(d, 0, 0); grain.style.backgroundImage = `url(${g.toDataURL()})`;
+  setInterval(() => { if (!v.paused) grain.style.transform = `translate3d(${(Math.random() * 300 - 150) | 0}px,${(Math.random() * 300 - 150) | 0}px,0)`; }, 83);
+
+  // projection
+  let heard = false;
+  const roll = () => v.play().then(() => stage.classList.add("on"));
+  const sound = again => { heard = true; v.muted = false; if (again) v.currentTime = 0; hint.classList.remove("show"); roll(); };
+  const press = () => {
+    if (v.ended) return sound(true);
+    if (!heard) return sound(v.currentTime < Math.min(25, v.duration * .4));          // the first click starts over, with sound
+    if (v.paused) { hint.classList.remove("show"); roll(); } else { v.pause(); say("▷"); }
+  };
+  stage.addEventListener("click", press);
+  stage.addEventListener("dblclick", () => document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen && stage.requestFullscreen());
+  addEventListener("keydown", e => {
+    if (e.key === " " || e.key === "Enter") { e.preventDefault(); press(); }
+    else if (e.key === "f") document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen && stage.requestFullscreen();
+    else if (e.key === "m") { heard = true; v.muted = !v.muted; }
+    else if (e.key === "ArrowRight") v.currentTime += 4;
+    else if (e.key === "ArrowLeft") v.currentTime -= 4;
+  });
+  let k; const wake = () => { stage.classList.remove("idle"); clearTimeout(k); k = setTimeout(() => stage.classList.add("idle"), 1800); };
+  addEventListener("pointermove", wake); wake();
+  v.addEventListener("ended", () => say(W[4]));
+  const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
+  if (still) say(W[3]);
+  else roll().then(() => say(W[2], 9000), () => say(W[1]));
+})();
+</script>
+</body>
+</html>

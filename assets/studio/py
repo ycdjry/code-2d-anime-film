@@ -1,0 +1,2 @@
+#!/bin/sh
+exec "${ANIME_VENV:-$HOME/.cache/anime-painter/venv}/bin/python" "$@"
